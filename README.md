@@ -1,3 +1,5 @@
+<p align="center"><img src="docs/images/logo.svg" width="128" alt="Boothtag logo"></p>
+
 # Boothtag
 
 A macOS menu bar app that gives each of your Spaces (desktops) a name, a color and an icon, and lets you jump to any of them by typing.
