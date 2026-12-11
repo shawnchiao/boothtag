@@ -1,0 +1,67 @@
+name: Boothtag
+options:
+  bundleIdPrefix: io.github.shawnchiao
+  deploymentTarget:
+    macOS: "14.0"
+  createIntermediateGroups: true
+  developmentLanguage: en
+configFiles:
+  Debug: Config/Base.xcconfig
+  Release: Config/Base.xcconfig
+settings:
+  base:
+    SWIFT_VERSION: "6.0"
+    MACOSX_DEPLOYMENT_TARGET: "14.0"
+packages:
+  KeyboardShortcuts:
+    url: https://github.com/sindresorhus/KeyboardShortcuts
+    from: "2.0.0"
+targets:
+  Boothtag:
+    type: application
+    platform: macOS
+    sources:
+      - Boothtag
+    dependencies:
+      - package: KeyboardShortcuts
+    info:
+      path: Boothtag/App/Info.plist
+      properties:
+        CFBundleDisplayName: Boothtag
+        CFBundleShortVersionString: "0.1.0"
+        CFBundleVersion: "1"
+        CFBundleDevelopmentRegion: en
+        CFBundleLocalizations: [en, zh-Hant]
+        LSUIElement: true
+        LSApplicationCategoryType: public.app-category.productivity
+        NSHumanReadableCopyright: "© 2026 Shawn Chiao. MIT License."
+    settings:
+      base:
+        PRODUCT_BUNDLE_IDENTIFIER: io.github.shawnchiao.Boothtag
+        ENABLE_HARDENED_RUNTIME: NO
+        LOCALIZATION_PREFERS_STRING_CATALOGS: YES
+        SWIFT_EMIT_LOC_STRINGS: YES
+        ASSETCATALOG_COMPILER_GENERATE_SWIFT_ASSET_SYMBOL_EXTENSIONS: NO
+  BoothtagTests:
+    type: bundle.unit-test
+    platform: macOS
+    sources:
+      - BoothtagTests
+    dependencies:
+      - target: Boothtag
+    settings:
+      base:
+        PRODUCT_BUNDLE_IDENTIFIER: io.github.shawnchiao.BoothtagTests
+        GENERATE_INFOPLIST_FILE: YES
+schemes:
+  Boothtag:
+    build:
+      targets:
+        Boothtag: all
+        BoothtagTests: [test]
+    run:
+      config: Debug
+    test:
+      config: Debug
+      targets:
+        - BoothtagTests

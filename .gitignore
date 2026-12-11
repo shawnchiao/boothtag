@@ -1,0 +1,12 @@
+.DS_Store
+*.xcodeproj/
+build/
+DerivedData/
+.swiftpm/
+xcuserdata/
+
+# Personal signing settings (see Config/Local.xcconfig.example)
+Config/Local.xcconfig
+
+# Private planning notes, kept locally only
+docs/BACKLOG.md

@@ -1,0 +1,12 @@
+// Signing defaults that work without an Apple developer account.
+//
+// With these, the app is signed ad hoc ("Sign to Run Locally"). macOS then treats
+// every rebuild as a new app, so the Accessibility permission has to be granted again.
+// To keep the permission across rebuilds, copy Local.xcconfig.example to
+// Local.xcconfig and fill in your own team. Local.xcconfig is not in git.
+
+CODE_SIGN_STYLE = Automatic
+CODE_SIGN_IDENTITY = -
+DEVELOPMENT_TEAM =
+
+#include? "Local.xcconfig"
