@@ -6,44 +6,93 @@ A macOS menu bar app that gives each of your Spaces (desktops) a name, a color a
 
 Think of each Space as a booth, and Boothtag as the name tag on it.
 
-![Quick Switcher](docs/images/quick-switcher.png)
+![Space names in Mission Control](docs/images/mission-control.png)
 
 ## Features
 
-- **Names, colors and icons for each Space**, kept across restarts. An icon can be an SF Symbol or an emoji.
-- **Menu bar** shows the current Space's badge and name. Its menu lists every Space, grouped by display.
-- **Quick Switcher** (default ⌃⌥Space):
-  - Type to filter, then press ↩ to jump.
-  - Press 1–9 on an empty field to jump to that desktop number.
-  - ⌘↩ edits the selected Space; esc closes the switcher.
-- **Jump back** to the previous Space (default ⌃⌥Tab).
-- **Per-Space shortcuts**, set in Settings › Spaces.
-- **Space names in Mission Control**, on the Spaces bar.
-- **Setup guide** that checks the macOS settings the app depends on.
+- **Names, colors and icons for each Space**, shown in Mission Control and in the menu bar. An icon can be an SF Symbol or an emoji.
+- **Quick Switcher** (⌃⌥Space): type a Space's name and press ↩ to jump there.
+- **Jump back** to the previous Space (⌃⌥Tab).
+- **A shortcut for any Space**, if you want one.
 - English and Traditional Chinese (follows the system language).
 
-![Menu bar](docs/images/menu-bar.png)
+![Quick Switcher](docs/images/quick-switcher.png)
 
-![Settings › Spaces](docs/images/settings-spaces.png)
+## Install
 
-## Requirements
+Boothtag needs macOS 14 or later. There is no download yet, so you build it on your Mac. It takes a few minutes, not counting the Xcode download.
 
-- macOS 14 or later
-- Xcode 26 and [XcodeGen](https://github.com/yonaskolb/XcodeGen) (`brew install xcodegen`) to build
+1. **Install Xcode 26** from the Mac App Store, then open it once and let it finish setting up.
 
-There is no prebuilt download yet: build it from source.
+2. **Install XcodeGen** with [Homebrew](https://brew.sh):
 
-## Build
+   ```sh
+   brew install xcodegen
+   ```
+
+3. **Download and build Boothtag** in Terminal:
+
+   ```sh
+   git clone https://github.com/shawnchiao/boothtag.git
+   cd boothtag
+   xcodegen generate
+   xcodebuild -project Boothtag.xcodeproj -scheme Boothtag -configuration Release -derivedDataPath build build
+   ```
+
+   The last line ends with `** BUILD SUCCEEDED **`.
+
+4. **Move it to Applications and open it**:
+
+   ```sh
+   cp -R build/Build/Products/Release/Boothtag.app /Applications/
+   open /Applications/Boothtag.app
+   ```
+
+5. **Follow the setup guide** that opens. It walks you through three macOS settings:
+   - **Accessibility**: turn on Boothtag. It needs this to change Spaces for you.
+   - **Automatically rearrange Spaces**: turn it off, so each name stays on its Space.
+   - **"Switch to Desktop" shortcuts** (recommended): turn them on, so Boothtag can jump straight to any Space on any display.
+
+## Use
+
+1. **Name your Spaces.** Click Boothtag in the menu bar and choose **Edit Spaces…**. Give each Space a name, and if you like a color and an icon.
+2. **Jump.** Press **⌃⌥Space**, type part of a name, and press **↩**.
+3. **Jump back.** Press **⌃⌥Tab** to return to the Space you were just on.
+4. **See the names in Mission Control.** Open Mission Control: each Space is labeled with its name.
+
+You can change both shortcuts, and give any Space its own, in **Settings**.
+
+## Update
+
+```sh
+cd boothtag
+git pull
+xcodegen generate
+xcodebuild -project Boothtag.xcodeproj -scheme Boothtag -configuration Release -derivedDataPath build build
+osascript -e 'quit app "Boothtag"'
+rm -rf /Applications/Boothtag.app
+cp -R build/Build/Products/Release/Boothtag.app /Applications/
+open /Applications/Boothtag.app
+```
+
+macOS treats the new build as a new app. If the setup guide asks for Accessibility again, go to **System Settings › Privacy & Security › Accessibility**, remove Boothtag with **−**, then turn it on again.
+
+## Uninstall
+
+Quit Boothtag, then:
+
+```sh
+rm -rf /Applications/Boothtag.app ~/Library/Application\ Support/Boothtag
+defaults delete io.github.shawnchiao.Boothtag
+```
+
+Remove Boothtag from **System Settings › Privacy & Security › Accessibility** too.
+
+## Development
 
 ```sh
 xcodegen generate
 xcodebuild -project Boothtag.xcodeproj -scheme Boothtag -derivedDataPath build/DerivedData build
-open build/DerivedData/Build/Products/Debug/Boothtag.app
-```
-
-Run the tests with:
-
-```sh
 xcodebuild -project Boothtag.xcodeproj -scheme Boothtag -derivedDataPath build/DerivedData test
 ```
 
@@ -51,31 +100,20 @@ The `.xcodeproj` is generated, so it is not in git. Change `project.yml` instead
 
 ### Signing
 
-Out of the box the app is signed ad hoc, which needs no Apple account. macOS then treats every rebuild as a new app, so you have to turn on its Accessibility permission again after each build.
-
-To keep the permission across rebuilds, sign with your own team:
+The app is signed ad hoc by default, which needs no Apple account. To keep the Accessibility permission across rebuilds, sign with your own team (a free Apple ID's Personal Team works):
 
 ```sh
 cp Config/Local.xcconfig.example Config/Local.xcconfig
 # then set DEVELOPMENT_TEAM in Config/Local.xcconfig
 ```
 
-A free Apple ID's Personal Team works. `Config/Local.xcconfig` is ignored by git. Moving the app to a new path asks for the permission again.
+`Config/Local.xcconfig` is ignored by git.
 
-## macOS settings it needs
-
-| Setting | Why |
-|---|---|
-| Privacy & Security › Accessibility › Boothtag on | The app changes Spaces by sending Mission Control's keyboard shortcuts. |
-| Desktop & Dock › "Automatically rearrange Spaces based on most recent use" off | Keeps Spaces in a fixed order, so names stay on the right Space. |
-| Keyboard › Keyboard Shortcuts › Mission Control › "Switch to Desktop N" on (recommended) | Jumps directly, on any display. Without these, the app steps one Space at a time with ⌃←/⌃→, and only on the focused display. |
-
-The setup guide, opened from the menu bar, checks these for you.
-
-## How it works
+### How it works
 
 - `CGSCopyManagedDisplaySpaces` and `CGSGetActiveSpace` list displays and Spaces. Settings are keyed by each Space's uuid.
 - Switching sends the user's own Mission Control shortcuts, read from `com.apple.symbolichotkeys`, with `CGEventPost`.
+- Mission Control labels are placed by reading the Dock's accessibility tree.
 
 The two `CGS` functions are private macOS APIs. Boothtag only reads from them, and System Integrity Protection stays on. Because they are private, a macOS update can break them, and the app cannot be sandboxed or sold on the Mac App Store.
 
