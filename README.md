@@ -20,7 +20,43 @@ Think of each Space as a booth, and Boothtag as the name tag on it.
 
 ## Install
 
-Boothtag needs macOS 14 or later. There is no download yet, so you build it on your Mac. It takes a few minutes, not counting the Xcode download.
+Boothtag needs macOS 14 or later.
+
+1. **Download** `Boothtag-x.y.z.dmg` from the [latest release](https://github.com/shawnchiao/boothtag/releases/latest).
+2. **Open the disk image** and drag Boothtag into the Applications folder.
+3. **Open Boothtag** from Applications. It is signed and notarized by Apple, so it opens like any other app. Look for its icon in the menu bar.
+4. **Follow the setup guide** that opens. It walks you through three macOS settings:
+   - **Accessibility**: turn on Boothtag. It needs this to change Spaces for you.
+   - **Automatically rearrange Spaces**: turn it off, so each name stays on its Space.
+   - **"Switch to Desktop" shortcuts** (recommended): turn them on, so Boothtag can jump straight to any Space on any display.
+
+## Use
+
+1. **Name your Spaces.** Click Boothtag in the menu bar and choose **Edit Spaces…**. Give each Space a name, and if you like a color and an icon.
+2. **Jump.** Press **⌃⌥Space**, type part of a name, and press **↩**.
+3. **Jump back.** Press **⌃⌥Tab** to return to the Space you were just on.
+4. **See the names in Mission Control.** Open Mission Control: each Space is labeled with its name.
+
+You can change both shortcuts, and give any Space its own, in **Settings**.
+
+## Update
+
+Quit Boothtag from its menu, download the new disk image from the [latest release](https://github.com/shawnchiao/boothtag/releases/latest), and drag Boothtag into Applications again, replacing the old copy. Your names, shortcuts and the Accessibility permission stay as they are.
+
+## Uninstall
+
+Quit Boothtag, then:
+
+```sh
+rm -rf /Applications/Boothtag.app ~/Library/Application\ Support/Boothtag
+defaults delete io.github.shawnchiao.Boothtag
+```
+
+Remove Boothtag from **System Settings › Privacy & Security › Accessibility** too.
+
+## Build from source
+
+If you would rather build Boothtag yourself:
 
 1. **Install Xcode 26** from the Mac App Store, then open it once and let it finish setting up.
 
@@ -48,45 +84,7 @@ Boothtag needs macOS 14 or later. There is no download yet, so you build it on y
    open /Applications/Boothtag.app
    ```
 
-5. **Follow the setup guide** that opens. It walks you through three macOS settings:
-   - **Accessibility**: turn on Boothtag. It needs this to change Spaces for you.
-   - **Automatically rearrange Spaces**: turn it off, so each name stays on its Space.
-   - **"Switch to Desktop" shortcuts** (recommended): turn them on, so Boothtag can jump straight to any Space on any display.
-
-## Use
-
-1. **Name your Spaces.** Click Boothtag in the menu bar and choose **Edit Spaces…**. Give each Space a name, and if you like a color and an icon.
-2. **Jump.** Press **⌃⌥Space**, type part of a name, and press **↩**.
-3. **Jump back.** Press **⌃⌥Tab** to return to the Space you were just on.
-4. **See the names in Mission Control.** Open Mission Control: each Space is labeled with its name.
-
-You can change both shortcuts, and give any Space its own, in **Settings**.
-
-## Update
-
-```sh
-cd boothtag
-git pull
-xcodegen generate
-xcodebuild -project Boothtag.xcodeproj -scheme Boothtag -configuration Release -derivedDataPath build build
-osascript -e 'quit app "Boothtag"'
-rm -rf /Applications/Boothtag.app
-cp -R build/Build/Products/Release/Boothtag.app /Applications/
-open /Applications/Boothtag.app
-```
-
-macOS treats the new build as a new app. If the setup guide asks for Accessibility again, go to **System Settings › Privacy & Security › Accessibility**, remove Boothtag with **−**, then turn it on again.
-
-## Uninstall
-
-Quit Boothtag, then:
-
-```sh
-rm -rf /Applications/Boothtag.app ~/Library/Application\ Support/Boothtag
-defaults delete io.github.shawnchiao.Boothtag
-```
-
-Remove Boothtag from **System Settings › Privacy & Security › Accessibility** too.
+A build you make yourself is signed ad hoc, so macOS treats every rebuild as a new app. If the setup guide asks for Accessibility again after a rebuild, go to **System Settings › Privacy & Security › Accessibility**, remove Boothtag with **−**, then turn it on again. See [Signing](#signing) to avoid this.
 
 ## Development
 
@@ -108,6 +106,21 @@ cp Config/Local.xcconfig.example Config/Local.xcconfig
 ```
 
 `Config/Local.xcconfig` is ignored by git.
+
+### Releasing
+
+`scripts/release.sh` builds, signs and notarizes `build/release/Boothtag-<version>.dmg`, taking the version from `project.yml`. It needs a paid Apple Developer account, a Developer ID Application certificate, your team in `Config/Local.xcconfig`, and notary credentials saved once:
+
+```sh
+xcrun notarytool store-credentials boothtag-notary --apple-id <your Apple ID> --team-id <your team ID>
+```
+
+Then:
+
+```sh
+scripts/release.sh
+gh release create v<version> build/release/Boothtag-<version>.dmg
+```
 
 ### How it works
 
