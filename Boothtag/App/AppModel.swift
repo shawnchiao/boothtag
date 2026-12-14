@@ -7,6 +7,7 @@ import Observation
 @Observable
 final class AppModel {
     let store: SpaceStore
+    /// A switch already under way is shown as finished until macOS confirms it.
     private(set) var layout = SpaceLayout()
     private(set) var history = SpaceHistory()
     /// Set when "jump back" fires, so the setup guide can confirm it works.
@@ -17,8 +18,8 @@ final class AppModel {
     @ObservationIgnored private var timer: Timer?
     @ObservationIgnored private var observers: [NSObjectProtocol] = []
     @ObservationIgnored private var registeredHotkeyKeys = Set<String>()
-    /// A switch Boothtag started and has already shown, until macOS confirms it.
-    @ObservationIgnored private var pendingSwitch: (to: UInt64, until: Date)?
+    @ObservationIgnored private(set) var pendingSpaceID: UInt64?
+    @ObservationIgnored private var switchTimeout: Task<Void, Never>?
 
     init(store: SpaceStore) {
         self.store = store
@@ -41,13 +42,13 @@ final class AppModel {
 
     func refresh() {
         var new = SpaceLayout.parse(SkyLight.managedDisplaySpaces(), activeSpaceID: SkyLight.activeSpaceID())
-        if let pending = pendingSwitch {
-            if new.activeSpaceID == pending.to || Date() > pending.until {
-                pendingSwitch = nil
-            } else if let target = new.space(withID: pending.to) {
-                // macOS is still animating (or stepping through Spaces in between);
-                // keep showing where we are going.
+        if let id = pendingSpaceID {
+            if let target = new.space(withID: id), new.activeSpaceID != id || !new.isVisible(target) {
+                // Ignore intermediate Spaces while macOS catches up with the latest shortcut.
                 new = new.showing(target)
+            } else {
+                pendingSpaceID = nil
+                switchTimeout?.cancel()
             }
         }
         guard new != layout else { return }
@@ -114,9 +115,7 @@ final class AppModel {
     func jump(to space: SpaceEntry) {
         switch switcher.switchTo(space, in: layout) {
         case .switched:
-            pendingSwitch = (space.id, Date().addingTimeInterval(2))
-            layout = layout.showing(space)
-            history.record(space.id)
+            anticipate(space)
         case .alreadyThere:
             break
         case .needsAccessibility:
@@ -124,6 +123,35 @@ final class AppModel {
         case .unreachable:
             NSSound.beep()
         }
+    }
+
+    /// The user pressed the system shortcut that moves one Space left (−1) or right (+1).
+    /// Shows the Space it leads to right away, like `jump(to:)` does for Boothtag's own switches.
+    func userPressedMoveSpace(by step: Int) {
+        guard let target = layout.neighbor(step, onDisplayUnderPointer: Self.displayIDUnderPointer()) else { return }
+        anticipate(target)
+    }
+
+    private func anticipate(_ target: SpaceEntry) {
+        pendingSpaceID = target.id
+        layout = layout.showing(target)
+        history.record(target.id)
+        switchTimeout?.cancel()
+        switchTimeout = Task { [weak self] in
+            do { try await Task.sleep(for: .seconds(2)) } catch { return }
+            guard !Task.isCancelled, let self else { return }
+            self.pendingSpaceID = nil
+            self.refresh()
+        }
+    }
+
+    /// The display identifier, as in the layout, of the screen the pointer is on.
+    static func displayIDUnderPointer() -> String? {
+        let location = NSEvent.mouseLocation
+        guard let screen = NSScreen.screens.first(where: { NSMouseInRect(location, $0.frame, false) }),
+              let number = screen.deviceDescription[NSDeviceDescriptionKey("NSScreenNumber")] as? NSNumber,
+              let uuid = CGDisplayCreateUUIDFromDisplayID(number.uint32Value)?.takeRetainedValue() else { return nil }
+        return CFUUIDCreateString(nil, uuid) as String?
     }
 
     func jumpBack() {

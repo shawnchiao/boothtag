@@ -44,6 +44,20 @@ struct SpaceLayout: Hashable, Sendable {
         display(withID: space.displayID)?.currentSpaceID == space.id
     }
 
+    /// The Space one step left (−1) or right (+1) of the one shown on the display that has
+    /// keyboard focus: where the system's "move a space" shortcut leads. Nil at the end of the
+    /// row, and nil when the pointer is on another display, because which display the shortcut
+    /// then moves has not been verified.
+    func neighbor(_ step: Int, onDisplayUnderPointer pointerDisplayID: String?) -> SpaceEntry? {
+        guard let active = space(withID: activeSpaceID), let display = display(withID: active.displayID) else { return nil }
+        if displays.count > 1 {
+            guard let pointerDisplayID, pointerDisplayID.caseInsensitiveCompare(display.displayID) == .orderedSame else { return nil }
+        }
+        guard let index = display.spaces.firstIndex(where: { $0.id == display.currentSpaceID }),
+              display.spaces.indices.contains(index + step) else { return nil }
+        return display.spaces[index + step]
+    }
+
     /// The layout as it will be once `space` is shown and focused. Used to update the
     /// UI right away instead of waiting for macOS to finish the switch animation.
     func showing(_ space: SpaceEntry) -> SpaceLayout {

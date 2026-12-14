@@ -25,6 +25,28 @@ struct SpaceLayoutTests {
         #expect(!layout.isVisible(layout.space(withID: 2)!))
     }
 
+    @Test func neighborIsTheNextSpaceOnTheFocusedDisplay() {
+        let one = SpaceLayout.parse([
+            rawDisplay("A", current: 2, [rawSpace(1, uuid: "u1"), rawSpace(2, uuid: "u2"), rawSpace(3, uuid: "fs", type: 4)]),
+        ], activeSpaceID: 2)
+        #expect(one.neighbor(-1, onDisplayUnderPointer: nil)?.id == 1)
+        // Full-screen Spaces are part of the row.
+        #expect(one.neighbor(1, onDisplayUnderPointer: nil)?.id == 3)
+        // Nothing past the ends of the row.
+        #expect(one.showing(one.space(withID: 1)!).neighbor(-1, onDisplayUnderPointer: nil) == nil)
+        #expect(one.showing(one.space(withID: 3)!).neighbor(1, onDisplayUnderPointer: nil) == nil)
+    }
+
+    @Test func neighborIsNotGuessedWhenThePointerIsOnAnotherDisplay() {
+        let two = SpaceLayout.parse([
+            rawDisplay("A", current: 1, [rawSpace(1, uuid: "u1"), rawSpace(2, uuid: "u2")]),
+            rawDisplay("B", current: 3, [rawSpace(3, uuid: "u3"), rawSpace(4, uuid: "u4")]),
+        ], activeSpaceID: 1)
+        #expect(two.neighbor(1, onDisplayUnderPointer: "a")?.id == 2)
+        #expect(two.neighbor(1, onDisplayUnderPointer: "B") == nil)
+        #expect(two.neighbor(1, onDisplayUnderPointer: nil) == nil)
+    }
+
     @Test func showingMovesActiveAndDisplayCurrent() {
         let layout = SpaceLayout.parse([
             rawDisplay("A", current: 1, [rawSpace(1, uuid: "u1"), rawSpace(2, uuid: "u2")]),

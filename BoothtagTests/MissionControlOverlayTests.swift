@@ -64,7 +64,7 @@ struct MissionControlOverlayTests {
         // The collapsed bar is 40 pt high.
         #expect(MissionControlLabelView.outerHeight(.bar, isCurrent: true) <= 36)
         #expect(MissionControlLabelView.outerHeight(.bar, isCurrent: false) == MissionControlLabelView.height(.bar, isCurrent: false))
-        // Under a thumbnail macOS rings the thumbnail itself, and a ring there would not clear it.
+        // Under a thumbnail a ring standing clear of the label would not clear the thumbnail.
         #expect(!MissionControlLabelView.hasRing(.underThumbnail, isCurrent: true))
     }
 
@@ -88,5 +88,173 @@ struct MissionControlOverlayTests {
         // Centered 15 pt below the thumbnail's bottom (AX y 140 → center 155).
         #expect(frame.midY == CGFloat(1285))
         #expect(frame.height == 24)
+    }
+
+    // macOS 27.2 reports a Space button's center and its whole size (thumbnail plus label).
+
+    @Test func macOS27ExpandedButtonBecomesThumbnailFrame() {
+        // Measured: button reported at (1350, 78) 245×129 in a 146 pt bar; its thumbnail is drawn at (1242, 28) 215×90.
+        let frame = MissionControlReader.legacyFrame(
+            center: CGPoint(x: 1350, y: 78), size: CGSize(width: 245, height: 129),
+            bar: CGRect(x: 0, y: 0, width: 3440, height: 146), labelWidth: 69
+        )
+        #expect(frame == CGRect(x: 1242.5, y: 28.5, width: 215, height: 90))
+    }
+
+    @Test func macOS27CollapsedButtonBecomesLabelInBar() {
+        // Measured: reported at (1586, -33) 245×129 in a 40 pt bar; the label is drawn centered on x 1586 in the bar.
+        let bar = CGRect(x: 0, y: 0, width: 3440, height: 40)
+        let frame = MissionControlReader.legacyFrame(
+            center: CGPoint(x: 1586, y: -33), size: CGSize(width: 245, height: 129), bar: bar, labelWidth: 70
+        )
+        #expect(frame == CGRect(x: 1551, y: 8, width: 70, height: 24))
+        let label = MissionControlLabel(displayIndex: 0, position: 0, title: "Desktop 1", frame: frame, barFrame: bar)
+        #expect(label.visibleFrame == frame)
+    }
+
+    @Test func macOS27CollapsedLabelSitsAtTheBottomOfATallerBar() {
+        // Measured on a display with a camera housing: the bar is 78 pt high and the native
+        // label for the current Space is drawn at y 46…70, centered on the button's x.
+        let bar = CGRect(x: 0, y: 0, width: 1800, height: 78)
+        let frame = MissionControlReader.legacyFrame(
+            center: CGPoint(x: 853, y: -33), size: CGSize(width: 168, height: 129), bar: bar, labelWidth: 70
+        )
+        #expect(frame == CGRect(x: 818, y: 46, width: 70, height: 24))
+        let label = MissionControlLabel(displayIndex: 0, position: 0, title: "Desktop 2", frame: frame, barFrame: bar)
+        #expect(label.visibleFrame == frame)
+        #expect(MissionControlOverlay.placement(for: label.visibleFrame) == .bar)
+    }
+
+    @Test func macOS27SecondDisplayUsesItsOwnBar() {
+        let bar = CGRect(x: -1440, y: -550, width: 1440, height: 40)
+        let frame = MissionControlReader.legacyFrame(
+            center: CGPoint(x: -720, y: -582), size: CGSize(width: 80, height: 129), bar: bar, labelWidth: 70
+        )
+        #expect(frame.midX == -720)
+        #expect(frame.midY == bar.midY)
+    }
+
+    // macOS 27.2 spaces the collapsed labels 88–90 pt apart, 26.2 spaced them 97–100 pt apart.
+
+    @Test func slotIsDistanceToNearestLabelOnSameDisplay() {
+        let slots = MissionControlOverlay.slots([(0, 1586), (0, 1674), (0, 1763), (0, 1853), (1, -720)])
+        #expect(slots.map(\.own) == [88, 88, 89, 90, .infinity])
+        #expect(slots.map(\.tightestOnDisplay) == [88, 88, 88, 88, .infinity])
+    }
+
+    @Test func tightBarChipsFillTheirSlots() {
+        let native = CGRect(x: 1551, y: 8, width: 70, height: 24)
+        let current = MissionControlOverlay.fit(placement: .bar, isCurrent: true, nativeTitle: "Desktop 1", nativeFrame: native, slot: 88, tightestSlot: 88)
+        let other = MissionControlOverlay.fit(placement: .bar, isCurrent: false, nativeTitle: "Desktop 2", nativeFrame: native, slot: 88, tightestSlot: 88)
+        #expect(current.isTight && other.isTight)
+        // Same size whether current or not, so nothing moves when the current Space changes.
+        #expect(current == other)
+        #expect(current.minWidth == current.maxWidth)
+        // Covers the native pill (85 × 24 pt) and leaves a gap to the next chip.
+        #expect(current.minWidth >= 85 && MissionControlLabelView.chipHeight > 24)
+        #expect(current.maxWidth / 2 + other.maxWidth / 2 < 88)
+        #expect(MissionControlLabelView.chipHeight <= 36)
+        // The ring is drawn on the chip's edge and takes no room.
+        #expect(MissionControlLabelView.ring(.bar, isCurrent: true, isTight: true) == .border)
+        #expect(MissionControlLabelView.ring(.bar, isCurrent: false, isTight: true) == .none)
+    }
+
+    @Test func selectionFollowsLatestShortcutAndReleasesAfterConfirmation() {
+        var selection = ThumbnailSelection()
+        #expect(selection.update(pending: nil, active: 1, now: 0) == nil)
+        #expect(selection.update(pending: 2, active: 2, now: 0.1) == 2)
+        #expect(selection.update(pending: 3, active: 3, now: 0.2) == 3)
+        #expect(selection.update(pending: nil, active: 3, now: 1.2) == 3)
+        #expect(selection.update(pending: nil, active: 3, now: 1.3) == 3)
+        #expect(selection.update(pending: nil, active: 3, now: 1.4) == nil)
+        #expect(selection.update(pending: 2, active: 2, now: 2) == 2)
+        #expect(selection.update(pending: nil, active: 3, now: 4) == nil)
+    }
+
+    @Test func thumbnailSelectionUsesJustTheSwitchingDisplay() {
+        let bar = CGRect(x: 0, y: 0, width: 1200, height: 146)
+        let labels = row([353, 600, 847], bar: bar)
+        let shown = layout.showing(layout.space(withID: 2)!)
+        let selection = ThumbnailSelection.Row(labels: labels + [label(1, 0)], layout: shown, target: 2)
+        #expect(selection?.selected == 1)
+        #expect(selection?.frames == labels.map(\.frame))
+        #expect(selection?.bounds == CGRect(x: 240, y: 23, width: 720, height: 100))
+        #expect(shown.isVisible(shown.space(withID: 2)!))
+        #expect(!shown.isVisible(shown.space(withID: 1)!))
+        #expect(ThumbnailSelection.Row(labels: labels, layout: shown, target: 1) == nil)
+        #expect(ThumbnailSelection.Row(labels: Array(labels.dropFirst()), layout: shown, target: 2) == nil)
+        #expect(ThumbnailSelection.Row(labels: labels.reversed(), layout: shown, target: 2) == nil)
+        #expect(ThumbnailSelection.Row(labels: row([353, 400, 847], bar: bar), layout: shown, target: 2) == nil)
+    }
+
+    @Test func outlineRequiresAStableExpandedRow() {
+        let bar = CGRect(x: 0, y: 0, width: 1200, height: 146)
+        let offset = row([453, 700, 947], bar: bar)
+        let centered = row([353, 600, 847], bar: bar)
+        let collapsed = centered.map {
+            MissionControlLabel(displayIndex: 0, position: $0.position, title: "",
+                                frame: CGRect(x: $0.frame.midX - 30, y: 8, width: 60, height: 24),
+                                barFrame: CGRect(x: 0, y: 0, width: 1200, height: 40))
+        }
+        #expect(ThumbnailSelection.Row(labels: collapsed, layout: layout, target: 1) == nil)
+        #expect(ThumbnailSelection.Row(labels: offset, layout: layout, target: 1) == nil)
+        #expect(!MissionControlOverlay.rowMoved(from: collapsed.map(\.frame), to: centered.map(\.frame)))
+        #expect(MissionControlOverlay.rowMoved(from: offset.map(\.frame), to: centered.map(\.frame)))
+        #expect(!MissionControlOverlay.isSettled(centered, steadyFor: 0.2, recentering: true))
+        #expect(MissionControlOverlay.isSettled(centered, steadyFor: 0.5, recentering: true))
+    }
+
+    @Test func newShortcutSupersedesAConfirmedBorder() {
+        var selection = ThumbnailSelection()
+        #expect(selection.update(pending: 2, active: 2, now: 0) == 2)
+        #expect(selection.update(pending: nil, active: 2, now: 1) == 2)
+        #expect(selection.update(pending: 1, active: 1, now: 1.05) == 1)
+        #expect(selection.update(pending: 1, active: 1, now: 1.3) == 1)
+        #expect(selection.update(pending: nil, active: 3, now: 1.4) == nil)
+    }
+
+    @Test func currentLabelUnderThumbnailHasRingOnItsEdge() {
+        #expect(MissionControlLabelView.ring(.underThumbnail, isCurrent: true, isTight: false) == .border)
+        #expect(MissionControlLabelView.ring(.underThumbnail, isCurrent: false, isTight: false) == .none)
+        // It adds no height, so the label still clears the thumbnail.
+        #expect(MissionControlLabelView.outerHeight(.underThumbnail, isCurrent: true) == MissionControlLabelView.height(.underThumbnail, isCurrent: true))
+    }
+
+    // macOS 27.2 reports a row one thumbnail too far right for about 0.45 s while the bar expands.
+
+    private func row(_ centers: [CGFloat], bar: CGRect, display: Int = 0) -> [MissionControlLabel] {
+        centers.enumerated().map { i, x in
+            MissionControlLabel(displayIndex: display, position: i, title: "", frame: CGRect(x: x - 107.5, y: bar.minY + 28, width: 215, height: 90), barFrame: bar)
+        }
+    }
+
+    @Test func labelsWaitForTheFinalRow() {
+        let bar = CGRect(x: 0, y: 0, width: 3440, height: 146)
+        let passing = row([1584, 1831, 2078, 2325], bar: bar)
+        let final = row([1350, 1597, 1844, 2091], bar: bar)
+        #expect(!MissionControlOverlay.isSettled(passing, steadyFor: 0.4))
+        #expect(!MissionControlOverlay.isSettled(final, steadyFor: 0.05))
+        #expect(MissionControlOverlay.isSettled(final, steadyFor: 0.15))
+        // Both displays must have arrived.
+        let second = row([-719], bar: CGRect(x: -1440, y: -550, width: 1440, height: 146), display: 1)
+        #expect(MissionControlOverlay.isSettled(final + second, steadyFor: 0.15))
+        #expect(!MissionControlOverlay.isSettled(passing + second, steadyFor: 0.15))
+        // A row that never centers still shows in the end.
+        #expect(MissionControlOverlay.isSettled(passing, steadyFor: 0.8))
+    }
+
+    @Test func roomyBarKeepsRingOutsideCapsule() {
+        let native = CGRect(x: 1538, y: 8, width: 65, height: 24)
+        let current = MissionControlOverlay.fit(placement: .bar, isCurrent: true, nativeTitle: "Desktop 1", nativeFrame: native, slot: 97, tightestSlot: 97)
+        let other = MissionControlOverlay.fit(placement: .bar, isCurrent: false, nativeTitle: "Desktop 2", nativeFrame: native, slot: 97, tightestSlot: 97)
+        #expect(!current.isTight)
+        #expect(MissionControlLabelView.ring(.bar, isCurrent: true, isTight: false) == .outside)
+        let ring = MissionControlLabelView.ringWidth + MissionControlLabelView.ringGap
+        #expect(current.maxWidth / 2 + ring + other.maxWidth / 2 <= 97)
+    }
+
+    @Test func onlyLabelOnDisplayIsNotLimited() {
+        let fit = MissionControlOverlay.fit(placement: .bar, isCurrent: false, nativeTitle: "Desktop 5", nativeFrame: CGRect(x: 0, y: 8, width: 70, height: 24), slot: .infinity, tightestSlot: .infinity)
+        #expect(fit.maxWidth == .infinity && !fit.isTight)
     }
 }

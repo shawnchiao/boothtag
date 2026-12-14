@@ -35,3 +35,23 @@ struct SymbolicHotkeysTests {
         #expect(hotkeys.desktop(1) == nil)
     }
 }
+
+struct SpaceShortcutWatcherTests {
+    private let left = SymbolicHotkeys.defaultMoveLeft
+    private let right = SymbolicHotkeys.defaultMoveRight
+
+    @Test func recognizesTheMoveShortcuts() {
+        // A real key press carries extra flag bits (0x20000000, and device-dependent low bits).
+        #expect(SpaceShortcutWatcher.step(keyCode: 123, flags: 0x20840101, moveLeft: left, moveRight: right) == -1)
+        #expect(SpaceShortcutWatcher.step(keyCode: 124, flags: 0x20840101, moveLeft: left, moveRight: right) == 1)
+    }
+
+    @Test func ignoresOtherKeysAndOtherModifiers() {
+        #expect(SpaceShortcutWatcher.step(keyCode: 124, flags: 0x800000, moveLeft: left, moveRight: right) == nil)
+        // ⌃⇧→ is a different shortcut.
+        #expect(SpaceShortcutWatcher.step(keyCode: 124, flags: 0x860000, moveLeft: left, moveRight: right) == nil)
+        #expect(SpaceShortcutWatcher.step(keyCode: 126, flags: 0x840000, moveLeft: left, moveRight: right) == nil)
+        // A shortcut the user turned off is not watched.
+        #expect(SpaceShortcutWatcher.step(keyCode: 124, flags: 0x840000, moveLeft: left, moveRight: nil) == nil)
+    }
+}

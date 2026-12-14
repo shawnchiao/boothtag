@@ -126,13 +126,16 @@ gh release create v<version> build/release/Boothtag-<version>.dmg
 
 - `CGSCopyManagedDisplaySpaces` and `CGSGetActiveSpace` list displays and Spaces. Settings are keyed by each Space's uuid.
 - Switching sends the user's own Mission Control shortcuts, read from `com.apple.symbolichotkeys`, with `CGEventPost`.
-- Mission Control labels are placed by reading the Dock's accessibility tree.
+- Mission Control labels are placed by reading the accessibility tree of the process that draws Mission Control: the Dock, or WindowManager on macOS 27.
+- On macOS 27 the label windows are also put in a window-server space of their own (`CGSSpaceCreate`, `CGSAddWindowsToSpaces`), so that they stay still while Spaces change. When the preview row is in position, Boothtag temporarily draws the target thumbnail’s border alongside its highlighted name while macOS catches up. The transparent overlay passes clicks and drags through to Mission Control. The preview images themselves are drawn by macOS.
 
-The two `CGS` functions are private macOS APIs. Boothtag only reads from them, and System Integrity Protection stays on. Because they are private, a macOS update can break them, and the app cannot be sandboxed or sold on the Mac App Store.
+The `CGS` functions are private macOS APIs. Boothtag reads the list of Spaces with them and places its own label windows; it does not change your Spaces or other apps' windows, and System Integrity Protection stays on. Because they are private, a macOS update can break them, and the app cannot be sandboxed or sold on the Mac App Store.
 
 ## Privacy
 
 Boothtag makes no network connections. Your names, colors and icons are stored in `~/Library/Application Support/Boothtag/spaces.json`. Shortcuts and preferences are stored in the app's UserDefaults.
+
+On macOS 27, while Mission Control is open, Boothtag listens for key presses so that it can mark the new Space the moment you press the shortcut that moves one Space left or right. macOS itself reports the change about a second later. Boothtag compares each key press with those two shortcuts and keeps nothing; it does not listen when Mission Control is closed.
 
 ## Acknowledgements
 
