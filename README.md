@@ -20,9 +20,16 @@ Think of each Space as a booth, and Boothtag as the name tag on it.
 
 ## Install
 
-Boothtag needs macOS 14 or later.
+Boothtag needs macOS 14 or later. Choose **Apple menu → About This Mac** to check your macOS version.
 
-1. **Download** `Boothtag-x.y.z.dmg` from the [latest release](https://github.com/shawnchiao/boothtag/releases/latest).
+| Your macOS version | Recommended download |
+| --- | --- |
+| macOS 27 | [Boothtag 0.1.1](https://github.com/shawnchiao/boothtag/releases/download/v0.1.1/Boothtag-0.1.1.dmg) |
+| macOS 14, 15, or 26 | [Boothtag 0.1.0](https://github.com/shawnchiao/boothtag/releases/download/v0.1.0/Boothtag-0.1.0.dmg) |
+
+Both downloads include Apple silicon and Intel builds. Version 0.1.1 fixes Mission Control on macOS 27. It was tested on macOS 27.2.1. We recommend staying on 0.1.0 for earlier systems until 0.1.1 has been tested there.
+
+1. **Download** the disk image for your macOS version from the table above.
 2. **Open the disk image** and drag Boothtag into the Applications folder.
 3. **Open Boothtag** from Applications. It is signed and notarized by Apple, so it opens like any other app. Look for its icon in the menu bar.
 4. **Follow the setup guide** that opens. It walks you through three macOS settings:
@@ -41,7 +48,7 @@ You can change both shortcuts, and give any Space its own, in **Settings**.
 
 ## Update
 
-Quit Boothtag from its menu, download the new disk image from the [latest release](https://github.com/shawnchiao/boothtag/releases/latest), and drag Boothtag into Applications again, replacing the old copy. Your names, shortcuts and the Accessibility permission stay as they are.
+Quit Boothtag from its menu, download the [recommended disk image for your macOS version](#install), and drag Boothtag into Applications again, replacing the old copy. Your names, shortcuts and the Accessibility permission stay as they are.
 
 ## Uninstall
 
