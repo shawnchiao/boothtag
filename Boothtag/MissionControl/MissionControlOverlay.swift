@@ -5,6 +5,7 @@ import SwiftUI
 /// showing the Space's icon and name. Spaces without a custom name keep the title macOS gives them.
 @MainActor
 final class MissionControlOverlay {
+    static let centerOnHoverKey = "centerPreviewsOnHover"
     static let enabledKey = "showNamesInMissionControl"
 
     private let model: AppModel
@@ -23,6 +24,8 @@ final class MissionControlOverlay {
     private var lastFrames: [CGRect] = []
     private var framesChangedAt = Date.distantPast
     private var recentering = false
+    private var hoverCentering = HoverCentering()
+    private var requestedCentering = false
     /// Runs only while Mission Control is open.
     private let shortcutWatcher = SpaceShortcutWatcher()
     /// When Mission Control's labels were last read in full.
@@ -30,10 +33,14 @@ final class MissionControlOverlay {
 
     init(model: AppModel) {
         self.model = model
-        UserDefaults.standard.register(defaults: [Self.enabledKey: true])
-        shortcutWatcher.onMove = { [weak self] step in
-            guard let self, self.isOpen else { return }
-            self.model.userPressedMoveSpace(by: step)
+        UserDefaults.standard.register(defaults: [
+            Self.enabledKey: true,
+            Self.centerOnHoverKey: CommandLine.arguments.contains("--try-hover-centering"),
+        ])
+        shortcutWatcher.onInterrupt = { [weak model] in model?.cancelNavigation() }
+        shortcutWatcher.onMove = { [weak self] step, hotkeys in
+            guard let self, self.isOpen, !self.lastLabels.isEmpty, NSEvent.pressedMouseButtons == 0 else { return false }
+            let handled = self.model.userPressedMoveSpace(by: step, hotkeys: hotkeys)
             // Render after returning from the event tap, without waiting for another AX traversal.
             DispatchQueue.main.async { [weak self] in
                 // An offset row moves as soon as the shortcut fires. Wait for fresh frames there.
@@ -42,6 +49,7 @@ final class MissionControlOverlay {
                 self.update(with: self.lastLabels)
                 CATransaction.flush()
             }
+            return handled
         }
     }
 
@@ -80,6 +88,11 @@ final class MissionControlOverlay {
                 return
             }
             lastReadAt = Date()
+            if reader.isHostedByWindowManager, !labels.isEmpty { model.advanceNavigation() }
+            if reader.isHostedByWindowManager, UserDefaults.standard.bool(forKey: Self.centerOnHoverKey),
+               hoverCentering.observe(labels, model: model) {
+                requestedCentering = true
+            }
             lastLabels = labels
             update(with: labels)
         }
@@ -89,6 +102,9 @@ final class MissionControlOverlay {
         guard isOpen else { return }
         isOpen = false
         shortcutWatcher.stop()
+        model.cancelNavigation()
+        hoverCentering = HoverCentering()
+        requestedCentering = false
         hideAll()
         schedule(interval: 0.25)
     }
@@ -120,7 +136,9 @@ final class MissionControlOverlay {
         if reader.isHostedByWindowManager {
             let frames = entries.map { $0.0.visibleFrame }
             if frames != lastFrames {
-                recentering = model.pendingSpaceID != nil && Self.rowMoved(from: lastFrames, to: frames)
+                recentering = (requestedCentering || model.pendingSpaceID != nil)
+                    && Self.rowMoved(from: lastFrames, to: frames)
+                requestedCentering = false
                 lastFrames = frames
                 framesChangedAt = Date()
             }

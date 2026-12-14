@@ -228,6 +228,43 @@ struct MissionControlOverlayTests {
         }
     }
 
+    @Test func hoverCentersOnlyOnceAfterRestingInAnOffsetRow() {
+        var hover = HoverCentering()
+        let bar = CGRect(x: 0, y: 0, width: 1200, height: 146)
+        let offset = row([453, 700, 947], bar: bar)
+        let point = CGPoint(x: 700, y: 10)
+        func sample(_ time: Double, _ x: CGFloat = 700) -> CGPoint? {
+            hover.destination(labels: offset, layout: layout, pointer: CGPoint(x: x, y: 10), busy: false, now: time)
+        }
+        #expect(sample(0, 650) == nil)
+        #expect(sample(0.08) == nil)
+        #expect(sample(0.15) == nil)
+        #expect(sample(0.20) == CGPoint(x: 700, y: 150))
+        #expect(sample(0.35) == nil)
+        let compact = [label(0, 0, CGRect(x: 600, y: 8, width: 65, height: 24))]
+        #expect(hover.destination(labels: compact, layout: layout, pointer: point, busy: false, now: 1) == nil)
+        #expect(sample(2) == nil)
+        #expect(sample(2.15) != nil)
+    }
+
+    @Test func hoverLeavesSettledOrBusyRowsAlone() {
+        let bar = CGRect(x: 0, y: 0, width: 1200, height: 146)
+        let offset = row([453, 700, 947], bar: bar)
+        let centered = row([353, 600, 847], bar: bar)
+        let point = CGPoint(x: 700, y: 10)
+        for (labels, cursor, busy) in [
+            (centered, point, false), (offset, point, true),
+            (offset, CGPoint(x: 700, y: 200), false), (Array(offset.dropLast()), point, false)
+        ] {
+            var hover = HoverCentering()
+            #expect(hover.destination(labels: labels, layout: layout, pointer: cursor, busy: busy, now: 0) == nil)
+            #expect(hover.destination(labels: labels, layout: layout, pointer: cursor, busy: false, now: 0.2) == nil)
+        }
+        var expired = HoverCentering()
+        #expect(expired.destination(labels: offset, layout: layout, pointer: point, busy: false, now: 0) == nil)
+        #expect(expired.destination(labels: offset, layout: layout, pointer: point, busy: false, now: 0.6) == nil)
+    }
+
     @Test func labelsWaitForTheFinalRow() {
         let bar = CGRect(x: 0, y: 0, width: 3440, height: 146)
         let passing = row([1584, 1831, 2078, 2325], bar: bar)

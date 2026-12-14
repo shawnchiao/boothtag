@@ -68,3 +68,77 @@ struct SpaceLayoutTests {
         #expect(history.current == 2)
     }
 }
+
+struct DesktopNavigationTests {
+    private let layout = SpaceLayout.parse([
+        rawDisplay("A", current: 1, [rawSpace(1, uuid: "one"), rawSpace(2, uuid: "two"), rawSpace(3, uuid: "three")])
+    ], activeSpaceID: 1)
+
+    private var hotkeys: SymbolicHotkeys {
+        var keys = SymbolicHotkeys.parse([:])
+        for i in 0..<3 {
+            keys.combos[SymbolicHotkeys.desktopBaseID + i] = KeyCombo(keyCode: UInt16(18 + i), flags: 0x40000)
+        }
+        return keys
+    }
+
+    @Test func fastReversalDoesNotMoveTheWindows() throws {
+        var nav = try #require(DesktopNavigation(layout: layout, hotkeys: hotkeys))
+        nav.select(layout.allSpaces[1], now: 0)
+        #expect(nav.advance(system: layout, now: 0.05, modifierHeld: true) == .wait)
+        nav.select(layout.allSpaces[0], now: 0.085)
+        #expect(nav.advance(system: layout, now: 0.1, modifierHeld: true) == .done)
+    }
+
+    @Test func releasingControlCommitsOnlyTheFinalTarget() throws {
+        var nav = try #require(DesktopNavigation(layout: layout, hotkeys: hotkeys))
+        nav.select(layout.allSpaces[1], now: 0)
+        nav.select(layout.allSpaces[2], now: 0.07)
+        #expect(nav.advance(system: layout, now: 0.1, modifierHeld: false) == .send(hotkeys.desktop(3)!))
+        #expect(nav.advance(system: layout, now: 0.25, modifierHeld: false) == .wait)
+        let arrived = layout.showing(layout.allSpaces[2])
+        #expect(nav.advance(system: arrived, now: 0.4, modifierHeld: false) == .done)
+    }
+
+    @Test func staleOriginCannotConfirmAReversalInFlight() throws {
+        var nav = try #require(DesktopNavigation(layout: layout, hotkeys: hotkeys))
+        nav.select(layout.allSpaces[1], now: 0)
+        #expect(nav.advance(system: layout, now: 0.15, modifierHeld: true) == .wait)
+        #expect(nav.advance(system: layout, now: 0.19, modifierHeld: true) == .send(hotkeys.desktop(2)!))
+        nav.select(layout.allSpaces[2], now: 0.20)
+        nav.select(layout.allSpaces[1], now: 0.22)
+        nav.select(layout.allSpaces[0], now: 0.28)
+        #expect(nav.advance(system: layout, now: 0.35, modifierHeld: false) == .wait)
+        let intermediate = layout.showing(layout.allSpaces[1])
+        var partial = layout
+        partial.activeSpaceID = intermediate.activeSpaceID
+        #expect(nav.advance(system: partial, now: 0.4, modifierHeld: false) == .wait)
+        #expect(nav.advance(system: intermediate, now: 0.45, modifierHeld: false) == .send(hotkeys.desktop(1)!))
+        #expect(nav.advance(system: layout, now: 0.75, modifierHeld: false) == .done)
+    }
+
+    @Test func cancelsOnUnexpectedChangeOrTimeout() throws {
+        var nav = try #require(DesktopNavigation(layout: layout, hotkeys: hotkeys))
+        nav.select(layout.allSpaces[1], now: 0)
+        #expect(nav.advance(system: layout, now: 0.2, modifierHeld: true) == .send(hotkeys.desktop(2)!))
+        var changed = layout
+        changed.displays[0] = DisplayGroup(displayID: "A", spaces: layout.allSpaces.reversed(), currentSpaceID: 1)
+        #expect(nav.advance(system: changed, now: 0.3, modifierHeld: false) == .cancel)
+        #expect(nav.advance(system: layout.showing(layout.allSpaces[2]), now: 0.35, modifierHeld: false) == .cancel)
+        #expect(nav.advance(system: layout, now: 0.9, modifierHeld: false) == .cancel)
+    }
+
+    @Test func unaddressableOrAmbiguousRowsKeepNativeShortcuts() {
+        var keys = hotkeys
+        keys.combos[118] = nil
+        #expect(DesktopNavigation(layout: layout, hotkeys: keys) == nil)
+        keys.combos[118] = keys.moveLeft
+        #expect(DesktopNavigation(layout: layout, hotkeys: keys) == nil)
+        keys.combos[118] = keys.desktop(2)
+        #expect(DesktopNavigation(layout: layout, hotkeys: keys) == nil)
+        let fullscreen = SpaceLayout.parse([
+            rawDisplay("A", current: 1, [rawSpace(1, uuid: "one"), rawSpace(2, uuid: "fs", type: 4)])
+        ], activeSpaceID: 1)
+        #expect(DesktopNavigation(layout: fullscreen, hotkeys: hotkeys) == nil)
+    }
+}

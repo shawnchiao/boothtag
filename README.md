@@ -24,10 +24,10 @@ Boothtag needs macOS 14 or later. Choose **Apple menu → About This Mac** to ch
 
 | Your macOS version | Recommended download |
 | --- | --- |
-| macOS 27 | [Boothtag 0.1.1](https://github.com/shawnchiao/boothtag/releases/download/v0.1.1/Boothtag-0.1.1.dmg) |
+| macOS 27 | [Boothtag 0.1.2](https://github.com/shawnchiao/boothtag/releases/download/v0.1.2/Boothtag-0.1.2.dmg) |
 | macOS 14, 15, or 26 | [Boothtag 0.1.0](https://github.com/shawnchiao/boothtag/releases/download/v0.1.0/Boothtag-0.1.0.dmg) |
 
-Both downloads include Apple silicon and Intel builds. Version 0.1.1 fixes Mission Control on macOS 27. It was tested on macOS 27.2.1. We recommend staying on 0.1.0 for earlier systems until 0.1.1 has been tested there.
+Both downloads include Apple silicon and Intel builds. Version 0.1.2 improves rapid switching in Mission Control on macOS 27. We tested it on macOS 27.2.1 and recommend 0.1.0 for earlier systems.
 
 1. **Download** the disk image for your macOS version from the table above.
 2. **Open the disk image** and drag Boothtag into the Applications folder.
@@ -45,6 +45,12 @@ Both downloads include Apple silicon and Intel builds. Version 0.1.1 fixes Missi
 4. **See the names in Mission Control.** Open Mission Control: each Space is labeled with its name.
 
 You can change both shortcuts, and give any Space its own, in **Settings**.
+
+### Mission Control on macOS 27
+
+To switch quickly with Control + Left or Right Arrow, enable **Switch to Desktop** shortcuts for every desktop on the focused display. Keep the pointer on that display. The highlight follows each key press. Boothtag sends the latest destination when you release Control or pause for 180 ms. If a Space has no direct shortcut, including a full-screen app, macOS handles the arrow keys.
+
+If the previews shift sideways on the first switch, try **Settings → General → Mission Control → Center previews on hover (experimental)**. This option is off by default. It briefly moves the pointer out of the preview row and back to trigger centering before you switch.
 
 ## Update
 
@@ -142,7 +148,9 @@ The `CGS` functions are private macOS APIs. Boothtag reads the list of Spaces wi
 
 Boothtag makes no network connections. Your names, colors and icons are stored in `~/Library/Application Support/Boothtag/spaces.json`. Shortcuts and preferences are stored in the app's UserDefaults.
 
-On macOS 27, while Mission Control is open, Boothtag listens for key presses so that it can mark the new Space the moment you press the shortcut that moves one Space left or right. macOS itself reports the change about a second later. Boothtag compares each key press with those two shortcuts and keeps nothing; it does not listen when Mission Control is closed.
+On macOS 27, while Mission Control is open with Space names enabled, Boothtag checks for the system shortcuts that move one Space left or right. When every Space on the focused display has a direct desktop shortcut and the pointer is on that display, Boothtag handles these presses and sends the shortcut for the most recently selected desktop. This keeps rapid direction changes from landing on an intermediate desktop. Otherwise macOS handles the shortcuts directly.
+
+Other keys, mouse clicks, and scrolling pass through and cancel queued navigation. Boothtag does not record keystrokes or pointer activity.
 
 ## Acknowledgements
 

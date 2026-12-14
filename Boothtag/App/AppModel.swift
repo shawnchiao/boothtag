@@ -19,6 +19,8 @@ final class AppModel {
     @ObservationIgnored private var observers: [NSObjectProtocol] = []
     @ObservationIgnored private var registeredHotkeyKeys = Set<String>()
     @ObservationIgnored private(set) var pendingSpaceID: UInt64?
+    @ObservationIgnored private var navigation: DesktopNavigation?
+    @ObservationIgnored private var moveModifiers: NSEvent.ModifierFlags = []
     @ObservationIgnored private var switchTimeout: Task<Void, Never>?
 
     init(store: SpaceStore) {
@@ -41,8 +43,18 @@ final class AppModel {
     }
 
     func refresh() {
-        var new = SpaceLayout.parse(SkyLight.managedDisplaySpaces(), activeSpaceID: SkyLight.activeSpaceID())
-        if let id = pendingSpaceID {
+        reconcile(Self.readLayout())
+    }
+
+    private static func readLayout() -> SpaceLayout {
+        SpaceLayout.parse(SkyLight.managedDisplaySpaces(), activeSpaceID: SkyLight.activeSpaceID())
+    }
+
+    private func reconcile(_ system: SpaceLayout) {
+        var new = system
+        if let navigation, let target = system.space(withID: navigation.target) {
+            new = system.showing(target)
+        } else if let id = pendingSpaceID {
             if let target = new.space(withID: id), new.activeSpaceID != id || !new.isVisible(target) {
                 // Ignore intermediate Spaces while macOS catches up with the latest shortcut.
                 new = new.showing(target)
@@ -113,6 +125,7 @@ final class AppModel {
     // MARK: Actions
 
     func jump(to space: SpaceEntry) {
+        if navigation != nil { cancelNavigation(reconcileWith: Self.readLayout()) }
         switch switcher.switchTo(space, in: layout) {
         case .switched:
             anticipate(space)
@@ -125,11 +138,58 @@ final class AppModel {
         }
     }
 
-    /// The user pressed the system shortcut that moves one Space left (−1) or right (+1).
-    /// Shows the Space it leads to right away, like `jump(to:)` does for Boothtag's own switches.
-    func userPressedMoveSpace(by step: Int) {
-        guard let target = layout.neighbor(step, onDisplayUnderPointer: Self.displayIDUnderPointer()) else { return }
+    /// Consume the relative shortcut only when every desktop on this display has
+    /// a direct shortcut. Otherwise let macOS navigate and just predict the label.
+    func userPressedMoveSpace(by step: Int, hotkeys: SymbolicHotkeys?) -> Bool {
+        let pointer = Self.displayIDUnderPointer()
+        guard let target = layout.neighbor(step, onDisplayUnderPointer: pointer) else {
+            // Don't let an extra key at the end move an intermediate desktop.
+            if layout.displays.count > 1, pointer?.lowercased() != layout.activeSpace?.displayID.lowercased() {
+                cancelNavigation()
+            } else if let active = layout.activeSpace {
+                navigation?.select(active, now: ProcessInfo.processInfo.systemUptime)
+            }
+            return navigation != nil
+        }
+        if navigation == nil, pendingSpaceID == nil, let hotkeys {
+            navigation = DesktopNavigation(layout: layout, hotkeys: hotkeys)
+        }
+        if navigation != nil, let hotkeys, let combo = step < 0 ? hotkeys.moveLeft : hotkeys.moveRight {
+            moveModifiers = NSEvent.ModifierFlags(rawValue: UInt(combo.flags & SpaceShortcutWatcher.modifierMask))
+        }
+        navigation?.select(target, now: ProcessInfo.processInfo.systemUptime)
         anticipate(target)
+        return navigation != nil
+    }
+
+    /// Called only after a successful Mission Control read, never from an old
+    /// notification or timer that might fire after the user has left the overview.
+    func advanceNavigation() {
+        guard navigation != nil else { return }
+        let system = Self.readLayout()
+        let held = !moveModifiers.isEmpty && NSEvent.modifierFlags.contains(moveModifiers)
+        switch navigation?.advance(system: system, now: ProcessInfo.processInfo.systemUptime, modifierHeld: held) {
+        case .send(let combo):
+            SpaceSwitcher.post(combo)
+        case .wait:
+            break
+        case .done, .cancel, nil:
+            cancelNavigation(reconcileWith: system)
+        }
+    }
+
+    func cancelNavigation(reconcileWith system: SpaceLayout? = nil) {
+        guard navigation != nil else { return }
+        navigation = nil
+        pendingSpaceID = nil
+        switchTimeout?.cancel()
+        if let system {
+            reconcile(system)
+        } else {
+            // An interruption can come from the event tap. Read the system after
+            // returning the click or key, without delaying its delivery.
+            DispatchQueue.main.async { [weak self] in self?.refresh() }
+        }
     }
 
     private func anticipate(_ target: SpaceEntry) {
@@ -140,6 +200,7 @@ final class AppModel {
         switchTimeout = Task { [weak self] in
             do { try await Task.sleep(for: .seconds(2)) } catch { return }
             guard !Task.isCancelled, let self else { return }
+            self.navigation = nil
             self.pendingSpaceID = nil
             self.refresh()
         }

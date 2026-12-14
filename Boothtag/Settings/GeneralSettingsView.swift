@@ -7,6 +7,7 @@ struct GeneralSettingsView: View {
     let openSetupGuide: () -> Void
     @AppStorage(SwitcherModel.pinPreviousKey) private var pinPrevious = false
     @AppStorage(MissionControlOverlay.enabledKey) private var showInMissionControl = true
+    @AppStorage(MissionControlOverlay.centerOnHoverKey) private var centerOnHover = false
     @State private var launchAtLogin = SMAppService.mainApp.status == .enabled
 
     var body: some View {
@@ -20,6 +21,13 @@ struct GeneralSettingsView: View {
             }
             Section("Mission Control") {
                 Toggle("Show Space names in Mission Control", isOn: $showInMissionControl)
+                if #available(macOS 27, *) {
+                    Toggle(isOn: $centerOnHover) {
+                        Text("Center previews on hover (experimental)")
+                        Text("Briefly moves the pointer out of the previews and back to center them before switching.")
+                    }
+                    .disabled(!showInMissionControl)
+                }
             }
             Section("Startup") {
                 Toggle("Open at login", isOn: $launchAtLogin)

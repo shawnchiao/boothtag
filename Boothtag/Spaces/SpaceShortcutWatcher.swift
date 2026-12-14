@@ -1,22 +1,18 @@
 import AppKit
 
-/// Notices the system's "Move left a space" / "Move right a space" shortcuts the moment they are pressed.
-///
-/// macOS 27 reports the new Space only when its switch animation ends, about a second after
-/// the key press, so anything that marks the current Space is late by that much.
-///
-/// This is a listen-only event tap on key presses: it cannot change or block them. It runs
-/// only between `start()` and `stop()`, compares each key press with the two shortcuts, and
-/// keeps nothing. The Accessibility permission Boothtag already has covers it.
+/// Only active inside WindowManager's Mission Control. The handler consumes a
+/// move when it can route it to a specific desktop. Other events pass through.
 @MainActor
 final class SpaceShortcutWatcher {
     /// −1 for left, +1 for right.
-    var onMove: ((Int) -> Void)?
+    var onMove: ((Int, SymbolicHotkeys?) -> Bool)?
+    var onInterrupt: (() -> Void)?
+    private var canRoute = false
+    private var suppressed: Set<UInt16> = []
 
     private var tap: CFMachPort?
     private var source: CFRunLoopSource?
-    private var moveLeft: KeyCombo?
-    private var moveRight: KeyCombo?
+    private var hotkeys = SymbolicHotkeys()
 
     /// Shift, Control, Option and Command: the modifiers that tell shortcuts apart.
     nonisolated static let modifierMask: UInt64 = 0x1E0000
@@ -25,10 +21,8 @@ final class SpaceShortcutWatcher {
 
     func start() {
         guard tap == nil else { return }
-        let hotkeys = SymbolicHotkeys.load()
-        moveLeft = hotkeys.moveLeft
-        moveRight = hotkeys.moveRight
-        guard moveLeft != nil || moveRight != nil else { return }
+        hotkeys = SymbolicHotkeys.load()
+        guard hotkeys.moveLeft != nil || hotkeys.moveRight != nil else { return }
 
         let callback: CGEventTapCallBack = { _, type, event, userInfo in
             guard let userInfo else { return Unmanaged.passUnretained(event) }
@@ -38,23 +32,38 @@ final class SpaceShortcutWatcher {
             let isRepeat = event.getIntegerValueField(.keyboardEventAutorepeat) != 0
             let senderPID = event.getIntegerValueField(.eventSourceUnixProcessID)
             // The tap's source is on the main run loop.
-            MainActor.assumeIsolated {
-                guard let pointer = UnsafeRawPointer(bitPattern: watcher) else { return }
+            let handled = MainActor.assumeIsolated { () -> Bool in
+                guard let pointer = UnsafeRawPointer(bitPattern: watcher) else { return false }
                 let watcher = Unmanaged<SpaceShortcutWatcher>.fromOpaque(pointer).takeUnretainedValue()
                 if type == .tapDisabledByTimeout || type == .tapDisabledByUserInput {
+                    watcher.suppressed.removeAll()
+                    watcher.onInterrupt?()
                     if let tap = watcher.tap { CGEvent.tapEnable(tap: tap, enable: true) }
-                } else if type == .keyDown, !isRepeat, senderPID != Int64(ProcessInfo.processInfo.processIdentifier) {
-                    // Boothtag's own jumps post these shortcuts too, and already show their target.
-                    if let step = watcher.step(keyCode: keyCode, flags: flags) { watcher.onMove?(step) }
+                    return false
                 }
+                guard senderPID != Int64(ProcessInfo.processInfo.processIdentifier) else { return false }
+                if type == .keyDown, let step = watcher.step(keyCode: keyCode, flags: flags) {
+                    if isRepeat && !watcher.suppressed.contains(keyCode) { return false }
+                    let routed = watcher.onMove?(step, watcher.canRoute ? watcher.hotkeys : nil) == true
+                    if routed { watcher.suppressed.insert(keyCode) }
+                    else { watcher.suppressed.remove(keyCode) }
+                    return routed
+                }
+                if type == .keyUp { return watcher.suppressed.remove(keyCode) != nil }
+                watcher.onInterrupt?()
+                return false
             }
-            return Unmanaged.passUnretained(event)
+            return handled ? nil : Unmanaged.passUnretained(event)
         }
-        guard let tap = CGEvent.tapCreate(
-            tap: .cgSessionEventTap, place: .headInsertEventTap, options: .listenOnly,
-            eventsOfInterest: CGEventMask(1 << CGEventType.keyDown.rawValue),
-            callback: callback, userInfo: Unmanaged.passUnretained(self).toOpaque()
-        ) else { return }
+        let events: [CGEventType] = [.keyDown, .keyUp, .leftMouseDown, .rightMouseDown, .otherMouseDown, .scrollWheel]
+        let mask = events.reduce(CGEventMask(0)) { $0 | (1 << $1.rawValue) }
+        func makeTap(_ options: CGEventTapOptions) -> CFMachPort? {
+            CGEvent.tapCreate(tap: .cgSessionEventTap, place: .headInsertEventTap, options: options,
+                              eventsOfInterest: mask, callback: callback, userInfo: Unmanaged.passUnretained(self).toOpaque())
+        }
+        let routingTap = makeTap(.defaultTap)
+        canRoute = routingTap != nil
+        guard let tap = routingTap ?? makeTap(.listenOnly) else { return }
         let source = CFMachPortCreateRunLoopSource(nil, tap, 0)
         CFRunLoopAddSource(CFRunLoopGetMain(), source, .commonModes)
         CGEvent.tapEnable(tap: tap, enable: true)
@@ -67,12 +76,13 @@ final class SpaceShortcutWatcher {
         CGEvent.tapEnable(tap: tap, enable: false)
         if let source { CFRunLoopRemoveSource(CFRunLoopGetMain(), source, .commonModes) }
         CFMachPortInvalidate(tap)
+        suppressed.removeAll()
         self.tap = nil
         source = nil
     }
 
     private func step(keyCode: UInt16, flags: UInt64) -> Int? {
-        Self.step(keyCode: keyCode, flags: flags, moveLeft: moveLeft, moveRight: moveRight)
+        Self.step(keyCode: keyCode, flags: flags, moveLeft: hotkeys.moveLeft, moveRight: hotkeys.moveRight)
     }
 
     nonisolated static func step(keyCode: UInt16, flags: UInt64, moveLeft: KeyCombo?, moveRight: KeyCombo?) -> Int? {

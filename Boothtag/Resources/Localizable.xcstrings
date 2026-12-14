@@ -54,6 +54,26 @@
         }
       }
     },
+    "Briefly moves the pointer out of the previews and back to center them before switching.": {
+      "localizations": {
+        "zh-Hant": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "讓游標短暫移出預覽列並立即回到原位，讓縮圖在切換前先置中。"
+          }
+        }
+      }
+    },
+    "Center previews on hover (experimental)": {
+      "localizations": {
+        "zh-Hant": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "游標停留時提前將縮圖置中（實驗功能）"
+          }
+        }
+      }
+    },
     "Cancel": {
       "localizations": {
         "zh-Hant": {
