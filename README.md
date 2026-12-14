@@ -48,6 +48,10 @@ You can change both shortcuts, and give any Space its own, in **Settings**.
 
 ### Mission Control on macOS 27
 
+In builds from source, swiping between Spaces on a trackpad previews the destination in the name bar and, when expanded and centered, the thumbnail outline. Swipe back before lifting your fingers to retract the preview. macOS controls the gesture and the window animation. Trackpad previews work without desktop shortcuts.
+
+Press **Esc**, **Return**, or **keypad Enter** to leave Mission Control on the highlighted Space, even during a switch. If your fingers are still swiping, Boothtag locks in the selection at the key press and opens it as you lift your fingers. This works with the desktop previews expanded or collapsed.
+
 To switch quickly with Control + Left or Right Arrow, enable **Switch to Desktop** shortcuts for every desktop on the focused display. Keep the pointer on that display. The highlight follows each key press. Boothtag sends the latest destination when you release Control or pause for 180 ms. If a Space has no direct shortcut, including a full-screen app, macOS handles the arrow keys.
 
 If the previews shift sideways on the first switch, try **Settings → General → Mission Control → Center previews on hover (experimental)**. This option is off by default. It briefly moves the pointer out of the preview row and back to trigger centering before you switch.
@@ -150,7 +154,7 @@ Boothtag makes no network connections. Your names, colors and icons are stored i
 
 On macOS 27, while Mission Control is open with Space names enabled, Boothtag checks for the system shortcuts that move one Space left or right. When every Space on the focused display has a direct desktop shortcut and the pointer is on that display, Boothtag handles these presses and sends the shortcut for the most recently selected desktop. This keeps rapid direction changes from landing on an intermediate desktop. Otherwise macOS handles the shortcuts directly.
 
-Other keys, mouse clicks, and scrolling pass through and cancel queued navigation. Boothtag does not record keystrokes or pointer activity.
+In builds from source, Boothtag also observes horizontal Space swipes while the same Mission Control overlay is active. It reads gesture progress and release velocity from private macOS event fields. Gestures pass through unchanged. Boothtag handles Escape, Return, and keypad Enter (including while Control is held) by pressing the highlighted Space's Accessibility button. Other keys, mouse clicks, and scrolling pass through and cancel queued navigation. Boothtag does not record keystrokes, gestures or pointer activity.
 
 ## Acknowledgements
 

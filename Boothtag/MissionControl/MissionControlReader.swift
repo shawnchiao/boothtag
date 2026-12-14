@@ -48,6 +48,20 @@ final class MissionControlReader {
     /// Mission Control is drawn by WindowManager (macOS 27), not by the Dock.
     /// There, label panels need a space of their own: see `OverlaySpace`.
     private(set) var isHostedByWindowManager = false
+    /// Valid only for the most recent complete read of this overview.
+    private var buttons: [SpaceEntry: AXUIElement] = [:]
+
+    func clearButtons() { buttons.removeAll(keepingCapacity: true) }
+
+    func canPress(_ target: SpaceEntry) -> Bool { buttons[target] != nil }
+
+    /// Press the Space itself, independent of the pointer and the row animation.
+    /// Reuse the element from the label read instead of walking AX inside the tap.
+    func press(_ target: SpaceEntry) -> Bool {
+        guard let button = buttons[target] else { return false }
+        AXUIElementSetMessagingTimeout(button, 0.05)
+        return AXUIElementPerformAction(button, kAXPressAction as CFString) == .success
+    }
 
     /// The host's accessibility element, kept for as long as its process lives.
     ///
@@ -110,22 +124,44 @@ final class MissionControlReader {
     }
 
     /// Nil when a read failed part-way: the labels read so far are not the whole bar.
-    func labels(in mc: AXUIElement) -> [MissionControlLabel]? {
+    func labels(in mc: AXUIElement, layout: SpaceLayout) -> [MissionControlLabel]? {
+        clearButtons()
         failedRead = nil
         defer { failedRead = nil }
-        let result = readLabels(in: mc)
-        return failedRead == nil ? result : nil
+        let result = readLabels(in: mc, layout: layout)
+        guard failedRead == nil else { clearButtons(); return nil }
+        return result
     }
 
-    private func readLabels(in mc: AXUIElement) -> [MissionControlLabel] {
+    // AX and SkyLight enumerate displays in different orders after docking.
+    // Both the bar and CGDisplayBounds use global top-left coordinates.
+    static func displayIndex(for bar: CGRect, bounds: [CGRect?]) -> Int? {
+        guard !bar.isEmpty else { return nil }
+        let center = CGPoint(x: bar.midX, y: bar.midY)
+        return bounds.firstIndex { $0?.contains(center) == true }
+    }
+
+    private func readLabels(in mc: AXUIElement, layout: SpaceLayout) -> [MissionControlLabel] {
         var result: [MissionControlLabel] = []
         let displays = children(mc).filter { string($0, kAXIdentifierAttribute) == "mc.display" }
-        for (displayIndex, display) in displays.enumerated() {
+        let bounds: [CGRect?] = layout.displays.count > 1 ? layout.displays.map { display in
+            guard let uuid = CFUUIDCreateFromString(nil, display.displayID as CFString) else { return nil }
+            let id = CGDisplayGetDisplayIDFromUUID(uuid)
+            return id == kCGNullDirectDisplay ? nil : CGDisplayBounds(id)
+        } : []
+        for (index, display) in displays.enumerated() {
             guard let bar = children(display).first(where: { string($0, kAXIdentifierAttribute) == "mc.spaces" }),
                   let list = children(bar).first(where: { string($0, kAXIdentifierAttribute) == "mc.spaces.list" }) else { continue }
             let barFrame = frame(bar) ?? .zero
-            for (position, button) in children(list).enumerated() {
+            let matched = Self.displayIndex(for: barFrame, bounds: bounds)
+            let displayIndex = matched ?? index
+            let items = children(list)
+            let verified = matched != nil || (layout.displays.count == 1 && displays.count == 1)
+            for (position, button) in items.enumerated() {
                 guard var frame = frame(button) else { continue }
+                if isHostedByWindowManager, verified, layout.displays[displayIndex].spaces.count == items.count {
+                    buttons[layout.displays[displayIndex].spaces[position]] = button
+                }
                 let title = string(button, kAXTitleAttribute) ?? ""
                 if reportsButtonCenters {
                     frame = Self.legacyFrame(
@@ -142,7 +178,8 @@ final class MissionControlReader {
                 ))
             }
         }
-        return result
+        if bounds.isEmpty { return result }
+        return result.sorted { ($0.displayIndex, $0.position) < ($1.displayIndex, $1.position) }
     }
 
     /// Space between a Space button's edges and its thumbnail, measured on macOS 27.2:

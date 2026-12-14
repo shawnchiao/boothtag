@@ -37,6 +37,20 @@ struct SymbolicHotkeysTests {
 }
 
 struct SpaceShortcutWatcherTests {
+    @Test(arguments: [UInt16(53), 36, 76])
+    func escapeReturnAndKeypadEnterConfirmTheSelection(_ keyCode: UInt16) {
+        #expect(SpaceShortcutWatcher.isConfirmationKey(keyCode: keyCode, flags: 0))
+        #expect(SpaceShortcutWatcher.isConfirmationKey(keyCode: keyCode, flags: 0x840000))
+        #expect(SpaceShortcutWatcher.isConfirmationKey(keyCode: keyCode, flags: 0x200000))
+        for flags: UInt64 in [0x20000, 0x80000, 0x100000, 0x180000] {
+            #expect(!SpaceShortcutWatcher.isConfirmationKey(keyCode: keyCode, flags: flags))
+        }
+    }
+
+    @Test func ordinaryKeysDoNotConfirmTheSelection() {
+        #expect(!SpaceShortcutWatcher.isConfirmationKey(keyCode: 49, flags: 0))
+    }
+
     private let left = SymbolicHotkeys.defaultMoveLeft
     private let right = SymbolicHotkeys.defaultMoveRight
 

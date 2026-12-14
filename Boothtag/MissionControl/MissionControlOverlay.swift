@@ -14,6 +14,8 @@ final class MissionControlOverlay {
     private var windows: [NSPanel] = []
     private var lastLabels: [MissionControlLabel] = []
     private var selection = ThumbnailSelection()
+    private var swipeSelection = SwipeSelection()
+    private var pendingExit: MissionControlExit?
     private var outlinePanel: NSPanel?
     private var isOpen = false
     /// Created the first time it is needed, and kept. Nil when macOS has no such functions.
@@ -37,19 +39,64 @@ final class MissionControlOverlay {
             Self.enabledKey: true,
             Self.centerOnHoverKey: CommandLine.arguments.contains("--try-hover-centering"),
         ])
-        shortcutWatcher.onInterrupt = { [weak model] in model?.cancelNavigation() }
-        shortcutWatcher.onMove = { [weak self] step, hotkeys in
-            guard let self, self.isOpen, !self.lastLabels.isEmpty, NSEvent.pressedMouseButtons == 0 else { return false }
-            let handled = self.model.userPressedMoveSpace(by: step, hotkeys: hotkeys)
-            // Render after returning from the event tap, without waiting for another AX traversal.
-            DispatchQueue.main.async { [weak self] in
-                // An offset row moves as soon as the shortcut fires. Wait for fresh frames there.
-                guard let self, self.isOpen, !self.lastLabels.isEmpty,
-                      Self.rowsAreCentered(self.lastLabels) else { return }
-                self.update(with: self.lastLabels)
-                CATransaction.flush()
+        shortcutWatcher.onInterrupt = { [weak self] in
+            self?.pendingExit = nil
+            self?.swipeSelection = SwipeSelection()
+            self?.model.cancelNavigation()
+        }
+        shortcutWatcher.onConfirm = { [weak self] in self?.exitAtSelection() ?? false }
+        shortcutWatcher.onSwipe = { [weak self] swipe in
+            guard let self else { return }
+            if self.pendingExit != nil {
+                self.pendingExit?.observe(swipe)
+                return
             }
+            guard self.isOpen, !self.lastLabels.isEmpty, NSEvent.pressedMouseButtons == 0 else { return }
+            var pointer: String?
+            if case .began = swipe {
+                self.model.cancelNavigation()
+                if self.model.layout.displays.count > 1 { pointer = AppModel.displayIDUnderPointer() }
+            }
+            guard self.model.pendingSpaceID == nil else { return }
+            let old = self.swipeSelection.target
+            self.swipeSelection.receive(swipe, layout: self.model.layout,
+                                        pointerDisplayID: pointer,
+                                        now: ProcessInfo.processInfo.systemUptime)
+            if old != self.swipeSelection.target { self.renderSelection() }
+        }
+        shortcutWatcher.onMove = { [weak self] step, hotkeys in
+            guard let self, self.isOpen, self.pendingExit == nil, !self.lastLabels.isEmpty, NSEvent.pressedMouseButtons == 0 else { return false }
+            self.swipeSelection = SwipeSelection()
+            let handled = self.model.userPressedMoveSpace(by: step, hotkeys: hotkeys)
+            self.renderSelection()
             return handled
+        }
+    }
+
+    private func exitAtSelection() -> Bool {
+        guard isOpen, !lastLabels.isEmpty, NSEvent.pressedMouseButtons == 0 else { return false }
+        if pendingExit != nil { return true }
+        let now = ProcessInfo.processInfo.systemUptime
+        guard var exit = MissionControlExit(layout: model.layout, swipe: swipeSelection, now: now),
+              reader.canPress(exit.target) else { return false }
+        if !exit.waitingForLift {
+            // On failure the original key event can still pass through to macOS.
+            guard reader.press(exit.target) else { return false }
+            exit.didPress(now: now)
+        }
+        pendingExit = exit
+        model.cancelNavigation()
+        return true
+    }
+
+    /// Render after returning from the event tap, without waiting for another AX traversal.
+    private func renderSelection() {
+        DispatchQueue.main.async { [weak self] in
+            // An offset row can move as switching starts. Wait for fresh frames there.
+            guard let self, self.isOpen, !self.lastLabels.isEmpty,
+                  Self.rowsAreCentered(self.lastLabels) else { return }
+            self.update(with: self.lastLabels)
+            CATransaction.flush()
         }
     }
 
@@ -83,13 +130,34 @@ final class MissionControlOverlay {
                 // Follow the Spaces bar closely while it animates and while it expands on hover.
                 schedule(interval: 1.0 / 30.0)
             }
-            guard let labels = reader.labels(in: mc) else {
+            guard var labels = reader.labels(in: mc, layout: model.layout) else {
                 closeIfUnreadableTooLong()
                 return
             }
+            if reader.isHostedByWindowManager, Self.samePositions(lastLabels, labels) {
+                labels = lastLabels
+            }
             lastReadAt = Date()
+            if let exit = pendingExit {
+                let now = ProcessInfo.processInfo.systemUptime
+                if exit.shouldPress(now: now) {
+                    // The original gesture must finish in Mission Control or
+                    // its final phase can switch the desktop again outside it.
+                    guard reader.press(exit.target) else {
+                        pendingExit = nil
+                        swipeSelection = SwipeSelection()
+                        return
+                    }
+                    pendingExit?.didPress(now: now)
+                }
+                if pendingExit?.expired(now: now) == false { return }
+                pendingExit = nil
+                swipeSelection = SwipeSelection()
+                model.refresh()
+            }
             if reader.isHostedByWindowManager, !labels.isEmpty { model.advanceNavigation() }
-            if reader.isHostedByWindowManager, UserDefaults.standard.bool(forKey: Self.centerOnHoverKey),
+            if swipeSelection.waitingForSystem { model.refresh() }
+            if !swipeSelection.isActive, reader.isHostedByWindowManager, UserDefaults.standard.bool(forKey: Self.centerOnHoverKey),
                hoverCentering.observe(labels, model: model) {
                 requestedCentering = true
             }
@@ -102,6 +170,9 @@ final class MissionControlOverlay {
         guard isOpen else { return }
         isOpen = false
         shortcutWatcher.stop()
+        reader.clearButtons()
+        pendingExit = nil
+        swipeSelection = SwipeSelection()
         model.cancelNavigation()
         hoverCentering = HoverCentering()
         requestedCentering = false
@@ -122,7 +193,10 @@ final class MissionControlOverlay {
         #if DEBUG
         FrameLog.record(labels)
         #endif
-        let layout = model.layout
+        if model.pendingSpaceID != nil { swipeSelection = SwipeSelection() }
+        swipeSelection.reconcile(layout: model.layout, now: ProcessInfo.processInfo.systemUptime)
+        let layout = swipeSelection.previewing(in: model.layout)
+        let pending = swipeSelection.target?.id ?? model.pendingSpaceID
         // Every label is covered, customized or not: the native text is too dim to read on the bar.
         let entries = labels.compactMap { label in Self.space(for: label, in: layout).map { (label, $0) } }
 
@@ -136,7 +210,7 @@ final class MissionControlOverlay {
         if reader.isHostedByWindowManager {
             let frames = entries.map { $0.0.visibleFrame }
             if frames != lastFrames {
-                recentering = (requestedCentering || model.pendingSpaceID != nil)
+                recentering = (requestedCentering || pending != nil)
                     && Self.rowMoved(from: lastFrames, to: frames)
                 requestedCentering = false
                 lastFrames = frames
@@ -191,14 +265,15 @@ final class MissionControlOverlay {
         }
         // Commit both labels and the outline together, after computing all the new frames.
         changedPanels.forEach { $0.displayIfNeeded() }
-        updateOutline(labels: labels, settled: isSettled)
+        updateOutline(labels: labels, settled: isSettled, layout: layout, pending: pending)
     }
 
-    private func updateOutline(labels: [MissionControlLabel], settled: Bool) {
-        let active = model.layout.activeSpaceID
-        let target = selection.update(pending: model.pendingSpaceID, active: active, now: ProcessInfo.processInfo.systemUptime)
+    private func updateOutline(labels: [MissionControlLabel], settled: Bool, layout: SpaceLayout, pending: UInt64?) {
+        let active = layout.activeSpaceID
+        let target = selection.update(pending: pending, active: active, now: ProcessInfo.processInfo.systemUptime)
         guard reader.isHostedByWindowManager, settled,
-              let row = ThumbnailSelection.Row(labels: labels, layout: model.layout, target: active),
+              let row = ThumbnailSelection.Row(labels: labels, layout: layout, target: active,
+                                               masking: selection.previousTargets),
               let height = NSScreen.screens.first?.frame.height, let overlaySpace else {
             if outlinePanel?.isVisible == true { outlinePanel?.orderOut(nil) }
             return
@@ -220,6 +295,18 @@ final class MissionControlOverlay {
             if panelsInOverlaySpace.insert(panel.windowNumber).inserted { overlaySpace.add(panel) }
         }
         panel.displayIfNeeded()
+    }
+
+    /// On the first swipe WindowManager can round a centered row by half a
+    /// point. Moving or hiding panels then can lose them for the entire slide.
+    /// Compare against the last accepted positions so real motion accumulates.
+    static func samePositions(_ previous: [MissionControlLabel], _ current: [MissionControlLabel]) -> Bool {
+        guard previous.count == current.count else { return false }
+        return zip(previous, current).allSatisfy { a, b in
+            a.displayIndex == b.displayIndex && a.position == b.position && a.title == b.title
+                && a.barFrame == b.barFrame && a.frame.size == b.frame.size
+                && abs(a.frame.midX - b.frame.midX) <= 1 && abs(a.frame.midY - b.frame.midY) <= 1
+        }
     }
 
     /// While the pointer rests over a thumbnail, WindowManager can leave the row off-center

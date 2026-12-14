@@ -1,4 +1,5 @@
 import CoreGraphics
+import Foundation
 import Testing
 @testable import Boothtag
 
@@ -18,6 +19,19 @@ struct MissionControlOverlayTests {
         #expect(MissionControlOverlay.space(for: label(1, 0), in: layout)?.desktopNumber == 3)
         #expect(MissionControlOverlay.space(for: label(1, 1), in: layout) == nil)
         #expect(MissionControlOverlay.space(for: label(2, 0), in: layout) == nil)
+    }
+
+    @Test func barMapsToItsPhysicalDisplayAfterDocking() {
+        // SkyLight listed main, portrait, built-in. WindowManager listed
+        // built-in, main, portrait on the same three displays.
+        let bounds = [CGRect(x: 0, y: 0, width: 3440, height: 1440),
+                      CGRect(x: -1440, y: -542, width: 1440, height: 2560),
+                      CGRect(x: -2952, y: 182, width: 1512, height: 982)]
+        for height: CGFloat in [40, 146] {
+            let bars = [2, 0, 1].map { CGRect(origin: bounds[$0].origin, size: CGSize(width: bounds[$0].width, height: height)) }
+            #expect(bars.compactMap { MissionControlReader.displayIndex(for: $0, bounds: bounds) } == [2, 0, 1])
+        }
+        #expect(MissionControlReader.displayIndex(for: .zero, bounds: bounds) == nil)
     }
 
     @Test func collapsedLabelMovesBackIntoBar() {
@@ -166,7 +180,8 @@ struct MissionControlOverlayTests {
         #expect(selection.update(pending: 3, active: 3, now: 0.2) == 3)
         #expect(selection.update(pending: nil, active: 3, now: 1.2) == 3)
         #expect(selection.update(pending: nil, active: 3, now: 1.3) == 3)
-        #expect(selection.update(pending: nil, active: 3, now: 1.4) == nil)
+        #expect(selection.update(pending: nil, active: 3, now: 1.42) == 3)
+        #expect(selection.update(pending: nil, active: 3, now: 1.55) == nil)
         #expect(selection.update(pending: 2, active: 2, now: 2) == 2)
         #expect(selection.update(pending: nil, active: 3, now: 4) == nil)
     }
@@ -202,6 +217,55 @@ struct MissionControlOverlayTests {
         #expect(MissionControlOverlay.rowMoved(from: offset.map(\.frame), to: centered.map(\.frame)))
         #expect(!MissionControlOverlay.isSettled(centered, steadyFor: 0.2, recentering: true))
         #expect(MissionControlOverlay.isSettled(centered, steadyFor: 0.5, recentering: true))
+    }
+
+    @Test func smallRoundingChangesDoNotRestartTheRowAnimation() {
+        let bar = CGRect(x: 0, y: 0, width: 1800, height: 174)
+        let initial = row([559, 729.5, 900, 1070.5, 1241], bar: bar)
+        let rounded = row([559.5, 730, 900.5, 1071, 1241.5], bar: bar)
+        #expect(MissionControlOverlay.samePositions(initial, rounded))
+        #expect(!MissionControlOverlay.samePositions(initial, row([561, 732, 902, 1073, 1243], bar: bar)))
+        #expect(!MissionControlOverlay.samePositions(initial, Array(rounded.dropLast())))
+        #expect(!MissionControlOverlay.samePositions(initial, rounded.reversed()))
+    }
+
+    @Test func onlyFormerSelectionsNeedTheirNativeOutlineCovered() throws {
+        var selection = ThumbnailSelection()
+        let labels = row([353, 600, 847], bar: CGRect(x: 0, y: 0, width: 1200, height: 146))
+        func masks(_ id: UInt64) throws -> IndexSet {
+            let shown = layout.showing(try #require(layout.space(withID: id)))
+            let row = try #require(ThumbnailSelection.Row(labels: labels, layout: shown, target: id,
+                                                          masking: selection.previousTargets))
+            return row.masked
+        }
+        _ = selection.update(pending: nil, active: 1, now: 0)
+        _ = selection.update(pending: 2, active: 2, now: 0.1)
+        #expect(try masks(2) == [0])
+        _ = selection.update(pending: 3, active: 3, now: 0.2)
+        #expect(try masks(3) == [0, 1])
+        _ = selection.update(pending: 2, active: 2, now: 0.3)
+        #expect(try masks(2) == [0, 2])
+        _ = selection.update(pending: nil, active: 2, now: 0.4)
+        _ = selection.update(pending: nil, active: 2, now: 0.75)
+        #expect(selection.previousTargets.isEmpty)
+    }
+
+    @Test func swipeHighlightsTheSameSpaceInTheBarAndThumbnailRow() throws {
+        let expanded = row([353, 600, 847], bar: CGRect(x: 0, y: 0, width: 1200, height: 146))
+        let compact = label(0, 1, CGRect(x: 570, y: 8, width: 60, height: 24))
+        var swipe = SwipeSelection()
+        var selection = ThumbnailSelection()
+        swipe.receive(.began(0.015), layout: layout, pointerDisplayID: "A", now: 0)
+        let shown = swipe.previewing(in: layout)
+        let space = try #require(MissionControlOverlay.space(for: compact, in: shown))
+        #expect(shown.isVisible(space))
+        #expect(!layout.isVisible(space))
+        let target = selection.update(pending: swipe.target?.id, active: shown.activeSpaceID, now: 0)
+        #expect(target == space.id)
+        #expect(ThumbnailSelection.Row(labels: expanded, layout: shown, target: shown.activeSpaceID)?.selected == 1)
+        swipe.receive(.cancelled, layout: layout, pointerDisplayID: nil, now: 0.05)
+        #expect(swipe.previewing(in: layout) == layout)
+        #expect(selection.update(pending: swipe.target?.id, active: layout.activeSpaceID, now: 0.05) == nil)
     }
 
     @Test func newShortcutSupersedesAConfirmedBorder() {
