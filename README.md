@@ -4,7 +4,7 @@
 
 A macOS menu bar app that gives each of your Spaces (desktops) a name, a color and an icon, and lets you jump to any of them by typing.
 
-Think of each Space as a booth, and Boothtag as the name tag on it.
+**[Choose a download for your Mac](#install)** · [First steps](#use) · [Mission Control on macOS 27](#mission-control-on-macos-27) · [Build from source](#build-from-source) · [How it works](#how-it-works) · [Privacy](#privacy)
 
 ![Space names in Mission Control](docs/images/mission-control.png)
 
@@ -139,14 +139,14 @@ scripts/release.sh
 gh release create v<version> build/release/Boothtag-<version>.dmg
 ```
 
-### How it works
+## How it works
 
 - `CGSCopyManagedDisplaySpaces` and `CGSGetActiveSpace` list displays and Spaces. Settings are keyed by each Space's uuid.
 - Switching sends the user's own Mission Control shortcuts, read from `com.apple.symbolichotkeys`, with `CGEventPost`.
 - Mission Control labels are placed by reading the accessibility tree of the process that draws Mission Control: the Dock, or WindowManager on macOS 27.
 - On macOS 27 the label windows are also put in a window-server space of their own (`CGSSpaceCreate`, `CGSAddWindowsToSpaces`), so that they stay still while Spaces change. When the preview row is in position, Boothtag temporarily draws the target thumbnail’s border alongside its highlighted name while macOS catches up. The transparent overlay passes clicks and drags through to Mission Control. The preview images themselves are drawn by macOS.
 
-The `CGS` functions are private macOS APIs. Boothtag reads the list of Spaces with them and places its own label windows; it does not change your Spaces or other apps' windows, and System Integrity Protection stays on. Because they are private, a macOS update can break them, and the app cannot be sandboxed or sold on the Mac App Store.
+The `CGS` functions are private macOS APIs. Boothtag uses them to read the list of Spaces and place its own label windows. Your Spaces, other apps' windows and System Integrity Protection stay unchanged. Because they are private, a macOS update can break them, and the app cannot be sandboxed or sold on the Mac App Store.
 
 ## Privacy
 
